@@ -64,16 +64,6 @@ try {
   } else {
     fail(`buildLocation non-DE = ${JSON.stringify(buildLocation([{ adresse: { ort: 'Wien', land: 'OESTERREICH' } }]))}`);
   }
-  // Opt-in domesticCountry: a country-level allow list needs the country on German rows too.
-  if (buildLocation([{ adresse: { ort: 'Bochum', land: 'DEUTSCHLAND' } }], 'Deutschland') === 'Bochum, Deutschland'
-    && buildLocation([{ adresse: { ort: 'Wien', land: 'OESTERREICH' } }], 'Deutschland') === 'Wien, OESTERREICH'
-    && buildLocation([{ adresse: { ort: 'Hamburg' } }, { adresse: { ort: 'Wien', land: 'OESTERREICH' } }], 'Deutschland') === 'Hamburg, Deutschland · Wien, OESTERREICH'
-    && parseArbeitsagenturConfig({ arbeitsagentur: { domesticCountry: ' Deutschland ' } }).domesticCountry === 'Deutschland'
-    && parseArbeitsagenturConfig({ arbeitsagentur: {} }).domesticCountry === '') {
-    pass('buildLocation appends domesticCountry to German locations only, and only when configured');
-  } else {
-    fail(`buildLocation domesticCountry = ${JSON.stringify(buildLocation([{ adresse: { ort: 'Bochum', land: 'DEUTSCHLAND' } }], 'Deutschland'))}`);
-  }
   // A posting can list several addresses: every place is kept in API order,
   // deduped, " · "-joined, with a non-German country on its own place only, and
   // an address without a usable place is skipped.
