@@ -1333,7 +1333,7 @@ domain_filter:
 
 `data/scan-history.tsv` carries a **SimHash fingerprint** of the JD text in its 8th column (`fingerprint`), and the original posting date in its 9th column (`posted_at`). The fingerprint column exists to catch a specific double-submission hazard: the same role posted by the direct employer **and** by a recruitment agency, often with the employer name stripped from the agency listing. URL dedup and company+role dedup both miss this pair because the URLs and company names are different — but agencies rarely rewrite the requirements text, so a near-identical JD body is a reliable signal.
 
-The 12th column (`normalized_company`) stores the **canonical company key** — the raw company (col 5) run through the shared `normalizeCompanyName` (lowercased, punctuation/whitespace folded, trailing legal-entity suffixes stripped), so `Acme Inc.`, `Acme, Inc.` and `ACME  Inc` all resolve to `acme`. It is written at scan time so repost/name-matching (`detect-reposts.mjs`) keys on a stable value instead of re-deriving it or routing a legitimacy signal through script execution. The 15th column (`listing_key`) stores the v1 strong ATS identity digest when Greenhouse, Ashby or Lever supplies a complete provider, board and posting ID triple; `scan.mjs` uses it to deduplicate URL aliases across and within scans. It is blank when that identity is incomplete. Both columns are **additive and trailing**: rows written before they existed simply omit them (backward-compatible). All columns beyond col 7 are append-only — index-based readers (including the web parser, which reads only cols 0-6) are unaffected.
+The 12th column (`normalized_company`) stores the **canonical company key** — the raw company (col 5) run through the shared `normalizeCompanyName` (lowercased, punctuation/whitespace folded, trailing legal-entity suffixes stripped), so `Acme Inc.`, `Acme, Inc.` and `ACME  Inc` all resolve to `acme`. Rows written before a change to `normalizeCompanyName` keep the key they were written with, so a company whose key changed (for example a Japanese name with a 株式会社 form after #8625) can appear as two clusters in `detect-reposts.mjs` across that boundary. The column is append-only and is not rewritten; the split is one-time and stops growing once new rows are scanned. It is written at scan time so repost/name-matching (`detect-reposts.mjs`) keys on a stable value instead of re-deriving it or routing a legitimacy signal through script execution. The 15th column (`listing_key`) stores the v1 strong ATS identity digest when Greenhouse, Ashby or Lever supplies a complete provider, board and posting ID triple; `scan.mjs` uses it to deduplicate URL aliases across and within scans. It is blank when that identity is incomplete. Both columns are **additive and trailing**: rows written before they existed simply omit them (backward-compatible). All columns beyond col 7 are append-only — index-based readers (including the web parser, which reads only cols 0-6) are unaffected.
 
 How it works:
 
@@ -1371,7 +1371,26 @@ the run would mix two configurations: different `--ats`, `--limit` or
 the checkpoint was written (`title_filter` / `title_filter_full`,
 `title_filter_overrides`, `location_filter`, `content_filter`,
 `domain_filter`). The error names the filter that changed; restore it to finish
-the sweep, or delete the checkpoint to start fresh.
+the sweep, or delete the checkpoint to start fresh. A `--shuffle` sweep records
+`shuffle: true` in its checkpoint, and that checkpoint is refused even when the
+next run drops `--shuffle`, because no flags reproduce its order;
+`--resume-if-compatible` starts a fresh sweep instead. A checkpoint written
+before this marker existed does not carry it and is not refused, so if it came
+from a `--shuffle` sweep, delete it rather than resuming.
+
+A source marked `stopOn429` in `SOURCES` stops when its host keeps throttling
+the sweep, even after the retries of each board. Such a source is parked: the
+sweep records where that source stopped and continues with the next source. In
+every other source, a throttled board counts as an unreachable board, and the
+source is not parked. The summary lists the parked sources, and the `--json`
+result carries them in `parkedSources`. The seed passes wait for the run that
+finishes the parked sources. `--resume` continues each parked source from the
+place where it stopped and skips the sources that finished. If the company list
+of a parked source changed, that source starts again from the first company. If
+the list cannot be downloaded, the sweep uses the expired cached copy of it. The
+source stays parked only when there is no cached copy either. A run of DNS
+failures still stops the whole sweep, because a refusing resolver fails every
+source.
 
 `--resume-if-compatible` continues the same way when the checkpoint matches.
 When it does not, the command warns and starts a fresh sweep. A scheduled full
